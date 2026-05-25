@@ -20,21 +20,14 @@ export const CareerAnalysisInputMode = {
 
 export interface CareerAnalysisInput {
   mode: CareerAnalysisInputMode;
-  resumeText: string;
+  resumeText?: string;
+  resumeImageBase64?: string;
+  resumeImageMimeType?: string;
   jobDesc: string;
 }
 
 export interface CareerAnalysisResult {
   content: string;
-}
-
-export interface CareerExtractTextInput {
-  imageBase64: string;
-  mimeType: string;
-}
-
-export interface CareerExtractTextResult {
-  text: string;
 }
 
 export interface CareerError {

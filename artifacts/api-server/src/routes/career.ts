@@ -11,7 +11,7 @@ const anthropic = new Anthropic({
 const router = Router();
 
 const SYSTEM_PROMPTS: Record<string, string> = {
-  resume: `You are an elite resume consultant and career coach. The user will paste their resume and a job description.
+  resume: `You are an elite resume consultant and career coach. The user will provide their resume (as text or an image) and a job description.
 Analyze the resume against the job description and provide:
 1. A match score (0-100%) with brief explanation
 2. Top 3 strengths that align with the role
@@ -21,7 +21,7 @@ Analyze the resume against the job description and provide:
 
 Be direct, specific, and actionable. Format with clear sections using **bold headers**.`,
 
-  coverLetter: `You are an expert cover letter writer. The user will paste their resume/background and a job description.
+  coverLetter: `You are an expert cover letter writer. The user will provide their resume/background (as text or an image) and a job description.
 Write a compelling, personalized cover letter that:
 - Opens with a strong hook (not "I am applying for...")
 - Connects 2-3 specific achievements from their background to the role's needs
@@ -31,7 +31,7 @@ Write a compelling, personalized cover letter that:
 
 Make it sound human, confident, and specific — not generic. Use [Company Name] and [Your Name] as placeholders.`,
 
-  ats: `You are an ATS (Applicant Tracking System) optimization expert. The user will paste their resume and a job description.
+  ats: `You are an ATS (Applicant Tracking System) optimization expert. The user will provide their resume (as text or an image) and a job description.
 Perform a full ATS audit and provide:
 1. ATS Compatibility Score (0-100%)
 2. Keyword match analysis — list keywords FROM the job description found vs missing in the resume
@@ -42,61 +42,21 @@ Perform a full ATS audit and provide:
 Be specific. Show exact keywords. Format clearly with **bold headers** and bullet points.`,
 };
 
-router.post("/career/extract-text", async (req, res) => {
-  const { imageBase64, mimeType } = req.body as {
-    imageBase64?: string;
-    mimeType?: string;
-  };
-
-  if (!imageBase64 || !mimeType) {
-    res.status(400).json({ error: "Missing imageBase64 or mimeType" });
-    return;
-  }
-
-  const validTypes = ["image/jpeg", "image/png", "image/gif", "image/webp"];
-  const resolvedType = validTypes.includes(mimeType) ? mimeType : "image/jpeg";
-
-  const message = await anthropic.messages.create({
-    model: "claude-sonnet-4-6",
-    max_tokens: 8192,
-    messages: [
-      {
-        role: "user",
-        content: [
-          {
-            type: "image",
-            source: {
-              type: "base64",
-              media_type: resolvedType as "image/jpeg" | "image/png" | "image/gif" | "image/webp",
-              data: imageBase64,
-            },
-          },
-          {
-            type: "text",
-            text: "Extract all text from this resume image exactly as it appears. Include every section, bullet point, date, name, contact info, and all content. Preserve line breaks and structure. Return only the extracted text with no commentary or explanation.",
-          },
-        ],
-      },
-    ],
-  });
-
-  const text = message.content
-    .filter((b) => b.type === "text")
-    .map((b) => (b.type === "text" ? b.text : ""))
-    .join("");
-
-  res.json({ text });
-});
+const VALID_MIME_TYPES = ["image/jpeg", "image/png", "image/gif", "image/webp"] as const;
+type ValidMimeType = typeof VALID_MIME_TYPES[number];
 
 router.post("/career/analyze", async (req, res) => {
-  const { mode, resumeText, jobDesc } = req.body as {
-    mode?: string;
-    resumeText?: string;
-    jobDesc?: string;
-  };
+  const { mode, resumeText, resumeImageBase64, resumeImageMimeType, jobDesc } =
+    req.body as {
+      mode?: string;
+      resumeText?: string;
+      resumeImageBase64?: string;
+      resumeImageMimeType?: string;
+      jobDesc?: string;
+    };
 
-  if (!mode || !resumeText || !jobDesc) {
-    res.status(400).json({ error: "Missing required fields: mode, resumeText, jobDesc" });
+  if (!mode || !jobDesc) {
+    res.status(400).json({ error: "Missing required fields: mode, jobDesc" });
     return;
   }
 
@@ -105,16 +65,50 @@ router.post("/career/analyze", async (req, res) => {
     return;
   }
 
-  const userMessage =
-    mode === "coverLetter"
-      ? `MY BACKGROUND / RESUME:\n${resumeText}\n\nJOB DESCRIPTION:\n${jobDesc}`
-      : `MY RESUME:\n${resumeText}\n\nJOB DESCRIPTION:\n${jobDesc}`;
+  const hasText = !!resumeText?.trim();
+  const hasImage = !!resumeImageBase64 && !!resumeImageMimeType;
+
+  if (!hasText && !hasImage) {
+    res.status(400).json({ error: "Provide either resumeText or a resume image (resumeImageBase64 + resumeImageMimeType)" });
+    return;
+  }
+
+  const resumeLabel = mode === "coverLetter" ? "MY BACKGROUND / RESUME" : "MY RESUME";
+
+  const userContent: Anthropic.MessageParam["content"] = [];
+
+  if (hasImage) {
+    const mimeType: ValidMimeType = VALID_MIME_TYPES.includes(resumeImageMimeType as ValidMimeType)
+      ? (resumeImageMimeType as ValidMimeType)
+      : "image/jpeg";
+
+    userContent.push({
+      type: "image",
+      source: {
+        type: "base64",
+        media_type: mimeType,
+        data: resumeImageBase64!,
+      },
+    });
+  }
+
+  if (hasText) {
+    userContent.push({
+      type: "text",
+      text: `${resumeLabel}:\n${resumeText}`,
+    });
+  }
+
+  userContent.push({
+    type: "text",
+    text: `JOB DESCRIPTION:\n${jobDesc}`,
+  });
 
   const message = await anthropic.messages.create({
     model: "claude-sonnet-4-6",
     max_tokens: 8192,
     system: SYSTEM_PROMPTS[mode],
-    messages: [{ role: "user", content: userMessage }],
+    messages: [{ role: "user", content: userContent }],
   });
 
   const content = message.content

@@ -18,29 +18,18 @@ export const HealthCheckResponse = zod.object({
 
 
 /**
- * @summary Analyze resume, generate cover letter, or check ATS compatibility
+ * @summary Analyze resume via text or image against a job description
  */
 export const AnalyzeCareerBody = zod.object({
   "mode": zod.enum(['resume', 'coverLetter', 'ats']),
-  "resumeText": zod.string(),
+  "resumeText": zod.string().optional(),
+  "resumeImageBase64": zod.string().optional(),
+  "resumeImageMimeType": zod.string().optional(),
   "jobDesc": zod.string()
 })
 
 export const AnalyzeCareerResponse = zod.object({
   "content": zod.string()
-})
-
-
-/**
- * @summary Extract text from a resume image using AI vision
- */
-export const ExtractResumeTextBody = zod.object({
-  "imageBase64": zod.string(),
-  "mimeType": zod.string()
-})
-
-export const ExtractResumeTextResponse = zod.object({
-  "text": zod.string()
 })
 
 

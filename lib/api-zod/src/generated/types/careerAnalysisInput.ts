@@ -9,6 +9,8 @@ import type { CareerAnalysisInputMode } from './careerAnalysisInputMode';
 
 export interface CareerAnalysisInput {
   mode: CareerAnalysisInputMode;
-  resumeText: string;
+  resumeText?: string;
+  resumeImageBase64?: string;
+  resumeImageMimeType?: string;
   jobDesc: string;
 }

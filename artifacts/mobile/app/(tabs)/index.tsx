@@ -9,7 +9,6 @@ import {
   Alert,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -18,7 +17,7 @@ import {
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { useAnalyzeCareer, useExtractResumeText } from "@workspace/api-client-react";
+import { useAnalyzeCareer } from "@workspace/api-client-react";
 import { useColors } from "@/hooks/useColors";
 import { useHistory } from "@/hooks/useHistory";
 
@@ -37,43 +36,41 @@ const MODE_META: Record<
   resume: {
     title: "Resume Analyzer",
     inputLabel: "YOUR RESUME",
-    inputPlaceholder: "Paste your full resume here...",
+    inputPlaceholder: "Paste your resume text here, or add a photo below...",
     hint: "Get a match score, strengths, gaps, and bullet rewrites",
   },
   coverLetter: {
     title: "Cover Letter Writer",
     inputLabel: "YOUR BACKGROUND",
-    inputPlaceholder: "Paste your work history, skills, achievements...",
+    inputPlaceholder: "Paste your background, or add a photo of your resume...",
     hint: "Generate a tailored cover letter from your background",
   },
   ats: {
     title: "ATS Optimizer",
     inputLabel: "YOUR RESUME",
-    inputPlaceholder: "Paste your full resume here...",
+    inputPlaceholder: "Paste your resume text here, or add a photo below...",
     hint: "Get your ATS score, keyword gaps, and top fixes",
   },
 };
 
 interface ResumePhoto {
   uri: string;
+  base64: string;
+  mimeType: string;
 }
 
 export default function CareerToolScreen() {
-  const colors = useColors();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const [mode, setMode] = useState<Mode>("resume");
   const [resumeText, setResumeText] = useState("");
   const [jobDesc, setJobDesc] = useState("");
+  const [resumePhoto, setResumePhoto] = useState<ResumePhoto | null>(null);
   const [result, setResult] = useState("");
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
-  const [resumePhotos, setResumePhotos] = useState<ResumePhoto[]>([]);
-  const [extracting, setExtracting] = useState(false);
-  const [extractError, setExtractError] = useState("");
 
   const { mutateAsync: analyzeCareer, isPending } = useAnalyzeCareer();
-  const { mutateAsync: extractResumeText } = useExtractResumeText();
   const { saveEntry } = useHistory();
   const meta = MODE_META[mode];
 
@@ -84,19 +81,42 @@ export default function CareerToolScreen() {
   };
 
   const handleAnalyze = async () => {
-    if (!resumeText.trim() || !jobDesc.trim()) {
-      setError("Please fill in both fields before analyzing.");
+    const hasText = resumeText.trim().length > 0;
+    const hasPhoto = resumePhoto !== null;
+
+    if (!hasText && !hasPhoto) {
+      setError("Add a resume photo or paste your resume text before analyzing.");
       return;
     }
+    if (!jobDesc.trim()) {
+      setError("Please paste the job description before analyzing.");
+      return;
+    }
+
     setError("");
     setResult("");
     await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+
     try {
-      const data = await analyzeCareer({ data: { mode, resumeText, jobDesc } });
+      const data = await analyzeCareer({
+        data: {
+          mode,
+          jobDesc,
+          ...(hasText ? { resumeText } : {}),
+          ...(hasPhoto
+            ? {
+                resumeImageBase64: resumePhoto!.base64,
+                resumeImageMimeType: resumePhoto!.mimeType,
+              }
+            : {}),
+        },
+      });
       setResult(data.content);
       await saveEntry({
         mode,
-        resumeSnippet: resumeText.slice(0, 120).trim(),
+        resumeSnippet: hasText
+          ? resumeText.slice(0, 120).trim()
+          : "[Photo resume]",
         content: data.content,
       });
       await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -118,30 +138,17 @@ export default function CareerToolScreen() {
     setError("");
   };
 
-  const processImage = async (asset: ImagePicker.ImagePickerAsset) => {
+  const pickImage = async (asset: ImagePicker.ImagePickerAsset) => {
     if (!asset.base64) {
-      setExtractError("Could not read image data. Please try again.");
+      Alert.alert("Error", "Could not read image data. Please try again.");
       return;
     }
-    const uri = asset.uri;
-    setResumePhotos((prev) => [...prev, { uri }]);
-    setExtracting(true);
-    setExtractError("");
-    try {
-      const mimeType = asset.mimeType ?? "image/jpeg";
-      const data = await extractResumeText({
-        data: { imageBase64: asset.base64, mimeType },
-      });
-      setResumeText((prev) =>
-        prev.trim() ? `${prev.trim()}\n\n${data.text}` : data.text
-      );
-      await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    } catch {
-      setExtractError("Could not extract text from image. Please try again.");
-      setResumePhotos((prev) => prev.filter((p) => p.uri !== uri));
-    } finally {
-      setExtracting(false);
-    }
+    setResumePhoto({
+      uri: asset.uri,
+      base64: asset.base64,
+      mimeType: asset.mimeType ?? "image/jpeg",
+    });
+    await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
   };
 
   const handlePickFromGallery = async () => {
@@ -151,7 +158,7 @@ export default function CareerToolScreen() {
       if (status !== "granted") {
         Alert.alert(
           "Permission needed",
-          "Please allow access to your photo library to add resume photos."
+          "Please allow access to your photo library."
         );
         return;
       }
@@ -163,7 +170,7 @@ export default function CareerToolScreen() {
       base64: true,
     });
     if (result.canceled || !result.assets[0]) return;
-    await processImage(result.assets[0]);
+    await pickImage(result.assets[0]);
   };
 
   const handleTakePhoto = async () => {
@@ -184,11 +191,7 @@ export default function CareerToolScreen() {
       base64: true,
     });
     if (result.canceled || !result.assets[0]) return;
-    await processImage(result.assets[0]);
-  };
-
-  const handleRemovePhoto = (uri: string) => {
-    setResumePhotos((prev) => prev.filter((p) => p.uri !== uri));
+    await pickImage(result.assets[0]);
   };
 
   const webTop = Platform.OS === "web" ? 67 : 0;
@@ -235,11 +238,70 @@ export default function CareerToolScreen() {
         {/* Hint */}
         <Text style={s.hint}>{meta.hint}</Text>
 
-        {/* Resume / Background Input */}
-        <View style={s.inputLabelRow}>
-          <Text style={s.inputLabel}>{meta.inputLabel}</Text>
-        </View>
+        {/* Resume Input */}
+        <Text style={s.inputLabel}>{meta.inputLabel}</Text>
 
+        {/* Photo picker area */}
+        {resumePhoto ? (
+          <View style={s.photoPreview}>
+            <Image
+              source={{ uri: resumePhoto.uri }}
+              style={s.photoPreviewImg}
+              contentFit="cover"
+            />
+            <View style={s.photoPreviewInfo}>
+              <Text style={s.photoPreviewTitle}>Resume photo ready</Text>
+              <Text style={s.photoPreviewSub}>
+                Claude will read this image directly
+              </Text>
+              <View style={s.photoPreviewActions}>
+                <Pressable
+                  style={s.replaceBtn}
+                  onPress={handlePickFromGallery}
+                >
+                  <Text style={s.replaceBtnText}>Replace</Text>
+                </Pressable>
+                <Pressable
+                  style={s.removeBtn}
+                  onPress={() => setResumePhoto(null)}
+                >
+                  <Text style={s.removeBtnText}>Remove</Text>
+                </Pressable>
+              </View>
+            </View>
+          </View>
+        ) : (
+          <View style={s.photoPickerRow}>
+            <Pressable
+              style={({ pressed }) => [
+                s.photoPickerBtn,
+                pressed && s.photoPickerBtnPressed,
+              ]}
+              onPress={handlePickFromGallery}
+            >
+              <Text style={s.photoPickerIcon}>⊞</Text>
+              <Text style={s.photoPickerText}>Add from Gallery</Text>
+            </Pressable>
+
+            {Platform.OS !== "web" && (
+              <Pressable
+                style={({ pressed }) => [
+                  s.photoPickerBtn,
+                  pressed && s.photoPickerBtnPressed,
+                ]}
+                onPress={handleTakePhoto}
+              >
+                <Text style={s.photoPickerIcon}>◎</Text>
+                <Text style={s.photoPickerText}>Take Photo</Text>
+              </Pressable>
+            )}
+          </View>
+        )}
+
+        {/* Optional text input */}
+        <Text style={s.orDividerText}>
+          {resumePhoto ? "Optionally add extra context" : "Or paste text"}
+        </Text>
         <TextInput
           style={s.textInput}
           value={resumeText}
@@ -247,79 +309,9 @@ export default function CareerToolScreen() {
           placeholder={meta.inputPlaceholder}
           placeholderTextColor="#3a342a"
           multiline
-          numberOfLines={8}
+          numberOfLines={resumePhoto ? 4 : 8}
           textAlignVertical="top"
         />
-
-        {/* Photo tools — shown for all modes */}
-        <View style={s.photoToolbar}>
-          <Pressable
-            style={({ pressed }) => [
-              s.photoBtn,
-              pressed && s.photoBtnPressed,
-              extracting && s.photoBtnDisabled,
-            ]}
-            onPress={handlePickFromGallery}
-            disabled={extracting}
-          >
-            <Text style={s.photoBtnIcon}>⊞</Text>
-            <Text style={s.photoBtnText}>Gallery</Text>
-          </Pressable>
-
-          {Platform.OS !== "web" && (
-            <Pressable
-              style={({ pressed }) => [
-                s.photoBtn,
-                pressed && s.photoBtnPressed,
-                extracting && s.photoBtnDisabled,
-              ]}
-              onPress={handleTakePhoto}
-              disabled={extracting}
-            >
-              <Text style={s.photoBtnIcon}>◎</Text>
-              <Text style={s.photoBtnText}>Camera</Text>
-            </Pressable>
-          )}
-
-          {extracting && (
-            <View style={s.extractingRow}>
-              <ActivityIndicator color="#b8943c" size="small" />
-              <Text style={s.extractingText}>Extracting text...</Text>
-            </View>
-          )}
-        </View>
-
-        {/* Extract error */}
-        {!!extractError && (
-          <Text style={s.extractErrorText}>{extractError}</Text>
-        )}
-
-        {/* Photo thumbnails */}
-        {resumePhotos.length > 0 && (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            style={s.thumbsScroll}
-            contentContainerStyle={s.thumbsContent}
-          >
-            {resumePhotos.map((photo) => (
-              <View key={photo.uri} style={s.thumbWrapper}>
-                <Image
-                  source={{ uri: photo.uri }}
-                  style={s.thumb}
-                  contentFit="cover"
-                />
-                <Pressable
-                  style={s.thumbRemove}
-                  onPress={() => handleRemovePhoto(photo.uri)}
-                  hitSlop={6}
-                >
-                  <Text style={s.thumbRemoveText}>✕</Text>
-                </Pressable>
-              </View>
-            ))}
-          </ScrollView>
-        )}
 
         {/* Job Description Input */}
         <Text style={[s.inputLabel, { marginTop: 20 }]}>JOB DESCRIPTION</Text>
@@ -398,10 +390,7 @@ function makeStyles(
   webBottom: number
 ) {
   return StyleSheet.create({
-    root: {
-      flex: 1,
-      backgroundColor: "#0d0d0d",
-    },
+    root: { flex: 1, backgroundColor: "#0d0d0d" },
     header: {
       paddingTop: insets.top + 20 + webTop,
       paddingHorizontal: 24,
@@ -456,9 +445,7 @@ function makeStyles(
       fontFamily: "Inter_400Regular",
       letterSpacing: 0.4,
     },
-    scroll: {
-      flex: 1,
-    },
+    scroll: { flex: 1 },
     scrollContent: {
       paddingHorizontal: 20,
       paddingTop: 24,
@@ -490,9 +477,7 @@ function makeStyles(
       fontFamily: "Inter_500Medium",
       letterSpacing: 0.3,
     },
-    tabTextActive: {
-      color: "#e8d5a3",
-    },
+    tabTextActive: { color: "#e8d5a3" },
     hint: {
       fontSize: 11,
       color: "#4a4035",
@@ -501,16 +486,115 @@ function makeStyles(
       fontFamily: "Inter_400Regular",
       letterSpacing: 0.4,
     },
-    inputLabelRow: {
-      flexDirection: "row",
-      alignItems: "center",
-      marginBottom: 8,
-    },
     inputLabel: {
       fontSize: 10,
       letterSpacing: 2,
       color: "#6e6455",
+      marginBottom: 10,
       fontFamily: "Inter_500Medium",
+    },
+    photoPickerRow: {
+      flexDirection: "row",
+      gap: 10,
+      marginBottom: 4,
+    },
+    photoPickerBtn: {
+      flex: 1,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 8,
+      paddingVertical: 14,
+      borderWidth: 1,
+      borderColor: "rgba(255,255,255,0.1)",
+      borderRadius: 8,
+      borderStyle: "dashed",
+      backgroundColor: "rgba(255,255,255,0.02)",
+    },
+    photoPickerBtnPressed: {
+      backgroundColor: "rgba(180,140,60,0.08)",
+      borderColor: "rgba(180,140,60,0.35)",
+    },
+    photoPickerIcon: {
+      fontSize: 16,
+      color: "#6e6455",
+    },
+    photoPickerText: {
+      fontSize: 12,
+      color: "#6e6455",
+      fontFamily: "Inter_500Medium",
+      letterSpacing: 0.3,
+    },
+    photoPreview: {
+      flexDirection: "row",
+      gap: 14,
+      padding: 14,
+      borderWidth: 1,
+      borderColor: "rgba(180,140,60,0.2)",
+      borderRadius: 10,
+      backgroundColor: "rgba(180,140,60,0.05)",
+      marginBottom: 4,
+    },
+    photoPreviewImg: {
+      width: 72,
+      height: 90,
+      borderRadius: 6,
+      borderWidth: 1,
+      borderColor: "rgba(255,255,255,0.1)",
+    },
+    photoPreviewInfo: {
+      flex: 1,
+      justifyContent: "center",
+      gap: 4,
+    },
+    photoPreviewTitle: {
+      fontSize: 13,
+      color: "#e8d5a3",
+      fontFamily: "Inter_500Medium",
+    },
+    photoPreviewSub: {
+      fontSize: 11,
+      color: "#6e6455",
+      fontFamily: "Inter_400Regular",
+      lineHeight: 16,
+    },
+    photoPreviewActions: {
+      flexDirection: "row",
+      gap: 8,
+      marginTop: 8,
+    },
+    replaceBtn: {
+      paddingVertical: 5,
+      paddingHorizontal: 12,
+      borderWidth: 1,
+      borderColor: "rgba(180,140,60,0.3)",
+      borderRadius: 5,
+    },
+    replaceBtnText: {
+      fontSize: 11,
+      color: "#b8943c",
+      fontFamily: "Inter_500Medium",
+    },
+    removeBtn: {
+      paddingVertical: 5,
+      paddingHorizontal: 12,
+      borderWidth: 1,
+      borderColor: "rgba(255,255,255,0.08)",
+      borderRadius: 5,
+    },
+    removeBtnText: {
+      fontSize: 11,
+      color: "#6e6455",
+      fontFamily: "Inter_400Regular",
+    },
+    orDividerText: {
+      fontSize: 10,
+      color: "#3a342a",
+      fontFamily: "Inter_400Regular",
+      letterSpacing: 1,
+      textTransform: "uppercase",
+      textAlign: "center",
+      marginVertical: 10,
     },
     textInput: {
       backgroundColor: "rgba(255,255,255,0.03)",
@@ -521,94 +605,8 @@ function makeStyles(
       color: "#c8bca8",
       fontSize: 13,
       lineHeight: 21,
-      minHeight: 170,
+      minHeight: 130,
       fontFamily: "Inter_400Regular",
-    },
-    photoToolbar: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 8,
-      marginTop: 10,
-    },
-    photoBtn: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 6,
-      paddingVertical: 7,
-      paddingHorizontal: 12,
-      borderWidth: 1,
-      borderColor: "rgba(255,255,255,0.1)",
-      borderRadius: 6,
-      backgroundColor: "rgba(255,255,255,0.02)",
-    },
-    photoBtnPressed: {
-      backgroundColor: "rgba(255,255,255,0.05)",
-      borderColor: "rgba(180,140,60,0.3)",
-    },
-    photoBtnDisabled: {
-      opacity: 0.4,
-    },
-    photoBtnIcon: {
-      fontSize: 14,
-      color: "#6e6455",
-    },
-    photoBtnText: {
-      fontSize: 12,
-      color: "#6e6455",
-      fontFamily: "Inter_500Medium",
-      letterSpacing: 0.3,
-    },
-    extractingRow: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 8,
-      marginLeft: 4,
-    },
-    extractingText: {
-      fontSize: 12,
-      color: "#b8943c",
-      fontFamily: "Inter_400Regular",
-    },
-    extractErrorText: {
-      color: "#c07070",
-      fontSize: 12,
-      marginTop: 6,
-      fontFamily: "Inter_400Regular",
-    },
-    thumbsScroll: {
-      marginTop: 10,
-    },
-    thumbsContent: {
-      gap: 8,
-      paddingRight: 4,
-    },
-    thumbWrapper: {
-      position: "relative",
-    },
-    thumb: {
-      width: 64,
-      height: 64,
-      borderRadius: 6,
-      borderWidth: 1,
-      borderColor: "rgba(255,255,255,0.1)",
-    },
-    thumbRemove: {
-      position: "absolute",
-      top: -6,
-      right: -6,
-      width: 18,
-      height: 18,
-      borderRadius: 9,
-      backgroundColor: "#1a1a1a",
-      borderWidth: 1,
-      borderColor: "rgba(255,255,255,0.15)",
-      alignItems: "center",
-      justifyContent: "center",
-    },
-    thumbRemoveText: {
-      fontSize: 9,
-      color: "#8a7a5a",
-      lineHeight: 14,
     },
     errorText: {
       color: "#c07070",
@@ -626,18 +624,12 @@ function makeStyles(
       alignItems: "center",
       backgroundColor: "rgba(180,140,60,0.12)",
     },
-    analyzeBtnPressed: {
-      backgroundColor: "rgba(180,140,60,0.22)",
-    },
+    analyzeBtnPressed: { backgroundColor: "rgba(180,140,60,0.22)" },
     analyzeBtnDisabled: {
       backgroundColor: "rgba(180,140,60,0.05)",
       borderColor: "rgba(180,140,60,0.2)",
     },
-    loadingRow: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 10,
-    },
+    loadingRow: { flexDirection: "row", alignItems: "center", gap: 10 },
     analyzeBtnText: {
       color: "#e8d5a3",
       fontSize: 13,
@@ -645,9 +637,7 @@ function makeStyles(
       textTransform: "uppercase",
       fontFamily: "Inter_500Medium",
     },
-    analyzeBtnTextDisabled: {
-      color: "#5a4e30",
-    },
+    analyzeBtnTextDisabled: { color: "#5a4e30" },
     resultCard: {
       marginTop: 28,
       borderWidth: 1,
@@ -690,17 +680,13 @@ function makeStyles(
       paddingVertical: 7,
       paddingHorizontal: 16,
     },
-    actionBtnSecondary: {
-      borderColor: "rgba(180,140,60,0.2)",
-    },
+    actionBtnSecondary: { borderColor: "rgba(180,140,60,0.2)" },
     actionBtnText: {
       fontSize: 11,
       color: "#6e6455",
       fontFamily: "Inter_500Medium",
       letterSpacing: 1,
     },
-    actionBtnTextMuted: {
-      color: "#8a7a5a",
-    },
+    actionBtnTextMuted: { color: "#8a7a5a" },
   });
 }

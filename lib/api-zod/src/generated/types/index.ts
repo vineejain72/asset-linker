@@ -10,6 +10,4 @@ export * from './careerAnalysisInput';
 export * from './careerAnalysisInputMode';
 export * from './careerAnalysisResult';
 export * from './careerError';
-export * from './careerExtractTextInput';
-export * from './careerExtractTextResult';
 export * from './healthStatus';

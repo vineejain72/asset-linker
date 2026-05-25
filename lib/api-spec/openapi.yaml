@@ -30,7 +30,7 @@ paths:
     post:
       operationId: analyzeCareer
       tags: [career]
-      summary: Analyze resume, generate cover letter, or check ATS compatibility
+      summary: Analyze resume via text or image against a job description
       requestBody:
         required: true
         content:
@@ -44,30 +44,6 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CareerAnalysisResult"
-        "400":
-          description: Bad request
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/CareerError"
-  /career/extract-text:
-    post:
-      operationId: extractResumeText
-      tags: [career]
-      summary: Extract text from a resume image using AI vision
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/CareerExtractTextInput"
-      responses:
-        "200":
-          description: Extracted resume text
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/CareerExtractTextResult"
         "400":
           description: Bad request
           content:
@@ -91,11 +67,14 @@ components:
           enum: [resume, coverLetter, ats]
         resumeText:
           type: string
+        resumeImageBase64:
+          type: string
+        resumeImageMimeType:
+          type: string
         jobDesc:
           type: string
       required:
         - mode
-        - resumeText
         - jobDesc
     CareerAnalysisResult:
       type: object
@@ -104,23 +83,6 @@ components:
           type: string
       required:
         - content
-    CareerExtractTextInput:
-      type: object
-      properties:
-        imageBase64:
-          type: string
-        mimeType:
-          type: string
-      required:
-        - imageBase64
-        - mimeType
-    CareerExtractTextResult:
-      type: object
-      properties:
-        text:
-          type: string
-      required:
-        - text
     CareerError:
       type: object
       properties:
