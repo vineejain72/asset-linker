@@ -28,6 +28,15 @@ export interface CareerAnalysisResult {
   content: string;
 }
 
+export interface CareerExtractTextInput {
+  imageBase64: string;
+  mimeType: string;
+}
+
+export interface CareerExtractTextResult {
+  text: string;
+}
+
 export interface CareerError {
   error: string;
 }

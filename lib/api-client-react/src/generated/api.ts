@@ -23,6 +23,8 @@ import type {
   CareerAnalysisInput,
   CareerAnalysisResult,
   CareerError,
+  CareerExtractTextInput,
+  CareerExtractTextResult,
   HealthStatus
 } from './api.schemas';
 
@@ -185,5 +187,76 @@ export const useAnalyzeCareer = <TError = ErrorType<CareerError>,
         TContext
       > => {
       return useMutation(getAnalyzeCareerMutationOptions(options));
+    }
+
+export const getExtractResumeTextUrl = () => {
+
+
+
+
+  return `/api/career/extract-text`
+}
+
+/**
+ * @summary Extract text from a resume image using AI vision
+ */
+export const extractResumeText = async (careerExtractTextInput: CareerExtractTextInput, options?: RequestInit): Promise<CareerExtractTextResult> => {
+
+  return customFetch<CareerExtractTextResult>(getExtractResumeTextUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(
+      careerExtractTextInput,)
+  }
+);}
+
+
+
+
+export const getExtractResumeTextMutationOptions = <TError = ErrorType<CareerError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof extractResumeText>>, TError,{data: BodyType<CareerExtractTextInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof extractResumeText>>, TError,{data: BodyType<CareerExtractTextInput>}, TContext> => {
+
+const mutationKey = ['extractResumeText'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof extractResumeText>>, {data: BodyType<CareerExtractTextInput>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  extractResumeText(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ExtractResumeTextMutationResult = NonNullable<Awaited<ReturnType<typeof extractResumeText>>>
+    export type ExtractResumeTextMutationBody = BodyType<CareerExtractTextInput>
+    export type ExtractResumeTextMutationError = ErrorType<CareerError>
+
+    /**
+ * @summary Extract text from a resume image using AI vision
+ */
+export const useExtractResumeText = <TError = ErrorType<CareerError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof extractResumeText>>, TError,{data: BodyType<CareerExtractTextInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof extractResumeText>>,
+        TError,
+        {data: BodyType<CareerExtractTextInput>},
+        TContext
+      > => {
+      return useMutation(getExtractResumeTextMutationOptions(options));
     }
 

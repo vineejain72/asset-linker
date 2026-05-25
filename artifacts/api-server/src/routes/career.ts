@@ -42,6 +42,52 @@ Perform a full ATS audit and provide:
 Be specific. Show exact keywords. Format clearly with **bold headers** and bullet points.`,
 };
 
+router.post("/career/extract-text", async (req, res) => {
+  const { imageBase64, mimeType } = req.body as {
+    imageBase64?: string;
+    mimeType?: string;
+  };
+
+  if (!imageBase64 || !mimeType) {
+    res.status(400).json({ error: "Missing imageBase64 or mimeType" });
+    return;
+  }
+
+  const validTypes = ["image/jpeg", "image/png", "image/gif", "image/webp"];
+  const resolvedType = validTypes.includes(mimeType) ? mimeType : "image/jpeg";
+
+  const message = await anthropic.messages.create({
+    model: "claude-sonnet-4-6",
+    max_tokens: 8192,
+    messages: [
+      {
+        role: "user",
+        content: [
+          {
+            type: "image",
+            source: {
+              type: "base64",
+              media_type: resolvedType as "image/jpeg" | "image/png" | "image/gif" | "image/webp",
+              data: imageBase64,
+            },
+          },
+          {
+            type: "text",
+            text: "Extract all text from this resume image exactly as it appears. Include every section, bullet point, date, name, contact info, and all content. Preserve line breaks and structure. Return only the extracted text with no commentary or explanation.",
+          },
+        ],
+      },
+    ],
+  });
+
+  const text = message.content
+    .filter((b) => b.type === "text")
+    .map((b) => (b.type === "text" ? b.text : ""))
+    .join("");
+
+  res.json({ text });
+});
+
 router.post("/career/analyze", async (req, res) => {
   const { mode, resumeText, jobDesc } = req.body as {
     mode?: string;

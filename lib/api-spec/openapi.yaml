@@ -50,6 +50,30 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CareerError"
+  /career/extract-text:
+    post:
+      operationId: extractResumeText
+      tags: [career]
+      summary: Extract text from a resume image using AI vision
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CareerExtractTextInput"
+      responses:
+        "200":
+          description: Extracted resume text
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CareerExtractTextResult"
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CareerError"
 components:
   schemas:
     HealthStatus:
@@ -80,6 +104,23 @@ components:
           type: string
       required:
         - content
+    CareerExtractTextInput:
+      type: object
+      properties:
+        imageBase64:
+          type: string
+        mimeType:
+          type: string
+      required:
+        - imageBase64
+        - mimeType
+    CareerExtractTextResult:
+      type: object
+      properties:
+        text:
+          type: string
+      required:
+        - text
     CareerError:
       type: object
       properties:

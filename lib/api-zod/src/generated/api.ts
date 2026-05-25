@@ -31,3 +31,16 @@ export const AnalyzeCareerResponse = zod.object({
 })
 
 
+/**
+ * @summary Extract text from a resume image using AI vision
+ */
+export const ExtractResumeTextBody = zod.object({
+  "imageBase64": zod.string(),
+  "mimeType": zod.string()
+})
+
+export const ExtractResumeTextResponse = zod.object({
+  "text": zod.string()
+})
+
+
