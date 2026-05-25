@@ -18,8 +18,10 @@ import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useAnalyzeCareer, useFetchJob } from "@workspace/api-client-react";
-import { useColors } from "@/hooks/useColors";
+import { AdBanner } from "@/components/AdBanner";
 import { useHistory } from "@/hooks/useHistory";
+import { FREE_DAILY_LIMIT, useProStatus } from "@/hooks/useProStatus";
+
 
 type Mode = "resume" | "coverLetter" | "ats";
 
@@ -76,6 +78,7 @@ export default function CareerToolScreen() {
   const { mutateAsync: analyzeCareer, isPending } = useAnalyzeCareer();
   const { mutateAsync: fetchJob, isPending: isFetchingJob } = useFetchJob();
   const { saveEntry } = useHistory();
+  const { isPro, canAnalyze, remaining, incrementUsage } = useProStatus();
   const meta = MODE_META[mode];
 
   const handleModeChange = (newMode: Mode) => {
@@ -85,6 +88,11 @@ export default function CareerToolScreen() {
   };
 
   const handleAnalyze = async () => {
+    if (!canAnalyze) {
+      router.push("/upgrade");
+      return;
+    }
+
     const hasText = resumeText.trim().length > 0;
     const hasPhoto = resumePhoto !== null;
 
@@ -116,13 +124,16 @@ export default function CareerToolScreen() {
         },
       });
       setResult(data.content);
-      await saveEntry({
-        mode,
-        resumeSnippet: hasText
-          ? resumeText.slice(0, 120).trim()
-          : "[Photo resume]",
-        content: data.content,
-      });
+      await Promise.all([
+        incrementUsage(),
+        saveEntry({
+          mode,
+          resumeSnippet: hasText
+            ? resumeText.slice(0, 120).trim()
+            : "[Photo resume]",
+          content: data.content,
+        }),
+      ]);
       await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     } catch {
       setError("Something went wrong. Please try again.");
@@ -230,6 +241,17 @@ export default function CareerToolScreen() {
         <Pressable style={s.historyBtn} onPress={() => router.push("/history")}>
           <Text style={s.historyBtnText}>History</Text>
         </Pressable>
+        {isPro ? (
+          <Pressable style={s.proBadge} onPress={() => router.push("/upgrade")}>
+            <Text style={s.proBadgeText}>✦ PRO</Text>
+          </Pressable>
+        ) : (
+          <Pressable style={s.usageBadge} onPress={() => router.push("/upgrade")}>
+            <Text style={s.usageBadgeText}>
+              {remaining}/{FREE_DAILY_LIMIT} left · Upgrade
+            </Text>
+          </Pressable>
+        )}
         <Text style={s.headerEyebrow}>AI CAREER SUITE</Text>
         <Text style={s.headerTitle}>Land the Job.</Text>
         <Text style={s.headerAccent}>Not just an interview.</Text>
@@ -444,6 +466,9 @@ export default function CareerToolScreen() {
             </View>
           </View>
         )}
+
+        {/* Ad banner for free users */}
+        {!!result && !isPro && <AdBanner />}
       </KeyboardAwareScrollView>
     </View>
   );
@@ -480,6 +505,39 @@ function makeStyles(
       color: "#b8943c",
       fontFamily: "Inter_500Medium",
       letterSpacing: 0.5,
+    },
+    usageBadge: {
+      position: "absolute",
+      top: insets.top + 20 + webTop,
+      left: 20,
+      paddingVertical: 4,
+      paddingHorizontal: 10,
+      borderWidth: 1,
+      borderColor: "rgba(255,255,255,0.08)",
+      borderRadius: 6,
+    },
+    usageBadgeText: {
+      fontSize: 10,
+      color: "#6e6455",
+      fontFamily: "Inter_400Regular",
+      letterSpacing: 0.3,
+    },
+    proBadge: {
+      position: "absolute",
+      top: insets.top + 20 + webTop,
+      left: 20,
+      paddingVertical: 4,
+      paddingHorizontal: 10,
+      borderWidth: 1,
+      borderColor: "rgba(180,140,60,0.4)",
+      borderRadius: 6,
+      backgroundColor: "rgba(180,140,60,0.1)",
+    },
+    proBadgeText: {
+      fontSize: 10,
+      color: "#b8943c",
+      fontFamily: "Inter_500Medium",
+      letterSpacing: 1,
     },
     headerEyebrow: {
       fontSize: 10,
