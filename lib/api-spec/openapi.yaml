@@ -10,6 +10,8 @@ servers:
 tags:
   - name: health
     description: Health operations
+  - name: career
+    description: AI career analysis operations
 paths:
   /healthz:
     get:
@@ -24,6 +26,30 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+  /career/analyze:
+    post:
+      operationId: analyzeCareer
+      tags: [career]
+      summary: Analyze resume, generate cover letter, or check ATS compatibility
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CareerAnalysisInput"
+      responses:
+        "200":
+          description: Analysis result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CareerAnalysisResult"
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CareerError"
 components:
   schemas:
     HealthStatus:
@@ -33,4 +59,31 @@ components:
           type: string
       required:
         - status
-
+    CareerAnalysisInput:
+      type: object
+      properties:
+        mode:
+          type: string
+          enum: [resume, coverLetter, ats]
+        resumeText:
+          type: string
+        jobDesc:
+          type: string
+      required:
+        - mode
+        - resumeText
+        - jobDesc
+    CareerAnalysisResult:
+      type: object
+      properties:
+        content:
+          type: string
+      required:
+        - content
+    CareerError:
+      type: object
+      properties:
+        error:
+          type: string
+      required:
+        - error
