@@ -1,5 +1,6 @@
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
+import { useRouter } from "expo-router";
 import React, { useState } from "react";
 import {
   ActivityIndicator,
@@ -15,6 +16,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useAnalyzeCareer } from "@workspace/api-client-react";
 import { useColors } from "@/hooks/useColors";
+import { useHistory } from "@/hooks/useHistory";
 
 type Mode = "resume" | "coverLetter" | "ats";
 
@@ -48,6 +50,7 @@ const MODE_META: Record<Mode, { inputLabel: string; inputPlaceholder: string; hi
 export default function CareerToolScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const router = useRouter();
   const [mode, setMode] = useState<Mode>("resume");
   const [resumeText, setResumeText] = useState("");
   const [jobDesc, setJobDesc] = useState("");
@@ -56,6 +59,7 @@ export default function CareerToolScreen() {
   const [copied, setCopied] = useState(false);
 
   const { mutateAsync: analyzeCareer, isPending } = useAnalyzeCareer();
+  const { saveEntry } = useHistory();
   const meta = MODE_META[mode];
 
   const handleModeChange = (newMode: Mode) => {
@@ -75,6 +79,11 @@ export default function CareerToolScreen() {
     try {
       const data = await analyzeCareer({ data: { mode, resumeText, jobDesc } });
       setResult(data.content);
+      await saveEntry({
+        mode,
+        resumeSnippet: resumeText.slice(0, 120).trim(),
+        content: data.content,
+      });
       await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     } catch {
       setError("Something went wrong. Please try again.");
@@ -103,6 +112,9 @@ export default function CareerToolScreen() {
     <View style={s.root}>
       {/* Header */}
       <View style={s.header}>
+        <Pressable style={s.historyBtn} onPress={() => router.push("/history")}>
+          <Text style={s.historyBtnText}>History</Text>
+        </Pressable>
         <Text style={s.headerEyebrow}>AI CAREER SUITE</Text>
         <Text style={s.headerTitle}>Land the Job.</Text>
         <Text style={s.headerAccent}>Not just an interview.</Text>
@@ -238,6 +250,23 @@ function makeStyles(
       alignItems: "center",
       borderBottomWidth: 1,
       borderBottomColor: "rgba(255,255,255,0.04)",
+      position: "relative",
+    },
+    historyBtn: {
+      position: "absolute",
+      top: insets.top + 20 + webTop,
+      right: 20,
+      paddingVertical: 4,
+      paddingHorizontal: 10,
+      borderWidth: 1,
+      borderColor: "rgba(180,140,60,0.25)",
+      borderRadius: 6,
+    },
+    historyBtnText: {
+      fontSize: 11,
+      color: "#b8943c",
+      fontFamily: "Inter_500Medium",
+      letterSpacing: 0.5,
     },
     headerEyebrow: {
       fontSize: 10,
