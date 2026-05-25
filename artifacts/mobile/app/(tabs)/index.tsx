@@ -17,7 +17,7 @@ import {
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { useAnalyzeCareer } from "@workspace/api-client-react";
+import { useAnalyzeCareer, useFetchJob } from "@workspace/api-client-react";
 import { useColors } from "@/hooks/useColors";
 import { useHistory } from "@/hooks/useHistory";
 
@@ -70,7 +70,11 @@ export default function CareerToolScreen() {
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
 
+  const [jobUrl, setJobUrl] = useState("");
+  const [fetchJobError, setFetchJobError] = useState("");
+
   const { mutateAsync: analyzeCareer, isPending } = useAnalyzeCareer();
+  const { mutateAsync: fetchJob, isPending: isFetchingJob } = useFetchJob();
   const { saveEntry } = useHistory();
   const meta = MODE_META[mode];
 
@@ -136,6 +140,27 @@ export default function CareerToolScreen() {
   const handleReset = () => {
     setResult("");
     setError("");
+  };
+
+  const handleFetchJob = async () => {
+    if (!jobUrl.trim()) return;
+    setFetchJobError("");
+    await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    try {
+      const data = await fetchJob({ data: { url: jobUrl.trim() } });
+      setJobDesc(data.jobDescription);
+      setJobUrl("");
+      await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    } catch (err: unknown) {
+      const msg =
+        err &&
+        typeof err === "object" &&
+        "response" in err &&
+        (err as { response?: { data?: { error?: string } } }).response?.data?.error
+          ? (err as { response: { data: { error: string } } }).response.data.error
+          : "Could not fetch that URL. Try pasting the job description manually.";
+      setFetchJobError(msg);
+    }
   };
 
   const pickImage = async (asset: ImagePicker.ImagePickerAsset) => {
@@ -315,11 +340,51 @@ export default function CareerToolScreen() {
 
         {/* Job Description Input */}
         <Text style={[s.inputLabel, { marginTop: 20 }]}>JOB DESCRIPTION</Text>
+
+        {/* URL fetch row */}
+        <View style={s.urlRow}>
+          <TextInput
+            style={s.urlInput}
+            value={jobUrl}
+            onChangeText={(v) => { setJobUrl(v); setFetchJobError(""); }}
+            placeholder="Paste a job URL to auto-fill..."
+            placeholderTextColor="#3a342a"
+            autoCapitalize="none"
+            autoCorrect={false}
+            keyboardType="url"
+            returnKeyType="go"
+            onSubmitEditing={handleFetchJob}
+          />
+          <Pressable
+            style={({ pressed }) => [
+              s.fetchBtn,
+              pressed && !isFetchingJob && s.fetchBtnPressed,
+              isFetchingJob && s.fetchBtnDisabled,
+            ]}
+            onPress={handleFetchJob}
+            disabled={isFetchingJob || !jobUrl.trim()}
+          >
+            {isFetchingJob ? (
+              <ActivityIndicator color="#5a4e30" size="small" />
+            ) : (
+              <Text style={s.fetchBtnText}>Fetch</Text>
+            )}
+          </Pressable>
+        </View>
+
+        {!!fetchJobError && (
+          <Text style={s.fetchErrorText}>{fetchJobError}</Text>
+        )}
+
+        {!!jobDesc && !fetchJobError && (
+          <Text style={s.fetchSuccessText}>Job description filled — review or edit below</Text>
+        )}
+
         <TextInput
           style={s.textInput}
           value={jobDesc}
           onChangeText={setJobDesc}
-          placeholder="Paste the full job posting here..."
+          placeholder="Paste the full job posting here, or use the URL field above..."
           placeholderTextColor="#3a342a"
           multiline
           numberOfLines={8}
@@ -688,5 +753,58 @@ function makeStyles(
       letterSpacing: 1,
     },
     actionBtnTextMuted: { color: "#8a7a5a" },
+    urlRow: {
+      flexDirection: "row",
+      gap: 8,
+      marginBottom: 8,
+    },
+    urlInput: {
+      flex: 1,
+      backgroundColor: "rgba(255,255,255,0.03)",
+      borderWidth: 1,
+      borderColor: "rgba(255,255,255,0.08)",
+      borderRadius: 8,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      color: "#c8bca8",
+      fontSize: 12,
+      fontFamily: "Inter_400Regular",
+    },
+    fetchBtn: {
+      paddingHorizontal: 16,
+      paddingVertical: 10,
+      borderWidth: 1,
+      borderColor: "rgba(180,140,60,0.4)",
+      borderRadius: 8,
+      backgroundColor: "rgba(180,140,60,0.1)",
+      justifyContent: "center",
+      alignItems: "center",
+      minWidth: 60,
+    },
+    fetchBtnPressed: { backgroundColor: "rgba(180,140,60,0.2)" },
+    fetchBtnDisabled: {
+      borderColor: "rgba(180,140,60,0.15)",
+      backgroundColor: "rgba(180,140,60,0.03)",
+    },
+    fetchBtnText: {
+      fontSize: 12,
+      color: "#b8943c",
+      fontFamily: "Inter_500Medium",
+      letterSpacing: 0.5,
+    },
+    fetchErrorText: {
+      fontSize: 11,
+      color: "#c07070",
+      fontFamily: "Inter_400Regular",
+      lineHeight: 16,
+      marginBottom: 8,
+    },
+    fetchSuccessText: {
+      fontSize: 10,
+      color: "#6e6455",
+      fontFamily: "Inter_400Regular",
+      letterSpacing: 0.3,
+      marginBottom: 6,
+    },
   });
 }

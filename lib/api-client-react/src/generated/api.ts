@@ -23,6 +23,8 @@ import type {
   CareerAnalysisInput,
   CareerAnalysisResult,
   CareerError,
+  FetchJobInput,
+  FetchJobResult,
   HealthStatus
 } from './api.schemas';
 
@@ -185,5 +187,76 @@ export const useAnalyzeCareer = <TError = ErrorType<CareerError>,
         TContext
       > => {
       return useMutation(getAnalyzeCareerMutationOptions(options));
+    }
+
+export const getFetchJobUrl = () => {
+
+
+
+
+  return `/api/career/fetch-job`
+}
+
+/**
+ * @summary Fetch and extract a job description from a URL
+ */
+export const fetchJob = async (fetchJobInput: FetchJobInput, options?: RequestInit): Promise<FetchJobResult> => {
+
+  return customFetch<FetchJobResult>(getFetchJobUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(
+      fetchJobInput,)
+  }
+);}
+
+
+
+
+export const getFetchJobMutationOptions = <TError = ErrorType<CareerError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof fetchJob>>, TError,{data: BodyType<FetchJobInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof fetchJob>>, TError,{data: BodyType<FetchJobInput>}, TContext> => {
+
+const mutationKey = ['fetchJob'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof fetchJob>>, {data: BodyType<FetchJobInput>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  fetchJob(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type FetchJobMutationResult = NonNullable<Awaited<ReturnType<typeof fetchJob>>>
+    export type FetchJobMutationBody = BodyType<FetchJobInput>
+    export type FetchJobMutationError = ErrorType<CareerError>
+
+    /**
+ * @summary Fetch and extract a job description from a URL
+ */
+export const useFetchJob = <TError = ErrorType<CareerError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof fetchJob>>, TError,{data: BodyType<FetchJobInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof fetchJob>>,
+        TError,
+        {data: BodyType<FetchJobInput>},
+        TContext
+      > => {
+      return useMutation(getFetchJobMutationOptions(options));
     }
 

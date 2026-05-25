@@ -50,6 +50,30 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CareerError"
+  /career/fetch-job:
+    post:
+      operationId: fetchJob
+      tags: [career]
+      summary: Fetch and extract a job description from a URL
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FetchJobInput"
+      responses:
+        "200":
+          description: Extracted job description
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FetchJobResult"
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CareerError"
 components:
   schemas:
     HealthStatus:
@@ -83,6 +107,20 @@ components:
           type: string
       required:
         - content
+    FetchJobInput:
+      type: object
+      properties:
+        url:
+          type: string
+      required:
+        - url
+    FetchJobResult:
+      type: object
+      properties:
+        jobDescription:
+          type: string
+      required:
+        - jobDescription
     CareerError:
       type: object
       properties:

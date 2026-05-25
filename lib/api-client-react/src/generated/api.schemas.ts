@@ -30,6 +30,14 @@ export interface CareerAnalysisResult {
   content: string;
 }
 
+export interface FetchJobInput {
+  url: string;
+}
+
+export interface FetchJobResult {
+  jobDescription: string;
+}
+
 export interface CareerError {
   error: string;
 }

@@ -33,3 +33,15 @@ export const AnalyzeCareerResponse = zod.object({
 })
 
 
+/**
+ * @summary Fetch and extract a job description from a URL
+ */
+export const FetchJobBody = zod.object({
+  "url": zod.string()
+})
+
+export const FetchJobResponse = zod.object({
+  "jobDescription": zod.string()
+})
+
+

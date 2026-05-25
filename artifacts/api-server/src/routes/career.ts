@@ -45,6 +45,83 @@ Be specific. Show exact keywords. Format clearly with **bold headers** and bulle
 const VALID_MIME_TYPES = ["image/jpeg", "image/png", "image/gif", "image/webp"] as const;
 type ValidMimeType = typeof VALID_MIME_TYPES[number];
 
+router.post("/career/fetch-job", async (req, res) => {
+  const { url } = req.body as { url?: string };
+
+  if (!url?.trim()) {
+    res.status(400).json({ error: "Missing url" });
+    return;
+  }
+
+  let html: string;
+  try {
+    const response = await fetch(url, {
+      headers: {
+        "User-Agent":
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+        Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.9",
+      },
+      signal: AbortSignal.timeout(12000),
+    });
+
+    if (!response.ok) {
+      res.status(400).json({
+        error: `Could not fetch that URL (HTTP ${response.status}). Some sites like LinkedIn block automated access — try pasting the job description instead.`,
+      });
+      return;
+    }
+
+    html = await response.text();
+  } catch {
+    res.status(400).json({
+      error:
+        "Could not reach that URL. Check it's correct or paste the job description manually.",
+    });
+    return;
+  }
+
+  const text = html
+    .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, " ")
+    .replace(/<style\b[^<]*(?:(?!<\/style>)<[^<]*)*<\/style>/gi, " ")
+    .replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 14000);
+
+  if (text.length < 150) {
+    res.status(400).json({
+      error:
+        "Couldn't extract text from that page — it may require login or JavaScript rendering. Please paste the job description manually.",
+    });
+    return;
+  }
+
+  const message = await anthropic.messages.create({
+    model: "claude-sonnet-4-6",
+    max_tokens: 2048,
+    messages: [
+      {
+        role: "user",
+        content: `Extract the job posting from this web page content. Return ONLY the job information in clean plain text with these sections (if present): Job Title, Company, Location, and the full Job Description including responsibilities, qualifications, and any other relevant details. Omit navigation menus, ads, footers, cookie notices, and anything unrelated to the job itself.\n\nPage content:\n${text}`,
+      },
+    ],
+  });
+
+  const jobDescription = message.content
+    .filter((b) => b.type === "text")
+    .map((b) => (b.type === "text" ? b.text : ""))
+    .join("");
+
+  res.json({ jobDescription });
+});
+
 router.post("/career/analyze", async (req, res) => {
   const { mode, resumeText, resumeImageBase64, resumeImageMimeType, jobDesc } =
     req.body as {
@@ -69,7 +146,10 @@ router.post("/career/analyze", async (req, res) => {
   const hasImage = !!resumeImageBase64 && !!resumeImageMimeType;
 
   if (!hasText && !hasImage) {
-    res.status(400).json({ error: "Provide either resumeText or a resume image (resumeImageBase64 + resumeImageMimeType)" });
+    res.status(400).json({
+      error:
+        "Provide either resumeText or a resume image (resumeImageBase64 + resumeImageMimeType)",
+    });
     return;
   }
 
@@ -78,7 +158,9 @@ router.post("/career/analyze", async (req, res) => {
   const userContent: Anthropic.MessageParam["content"] = [];
 
   if (hasImage) {
-    const mimeType: ValidMimeType = VALID_MIME_TYPES.includes(resumeImageMimeType as ValidMimeType)
+    const mimeType: ValidMimeType = VALID_MIME_TYPES.includes(
+      resumeImageMimeType as ValidMimeType
+    )
       ? (resumeImageMimeType as ValidMimeType)
       : "image/jpeg";
 
