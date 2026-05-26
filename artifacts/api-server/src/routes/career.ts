@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { Router } from "express";
+import rateLimit from "express-rate-limit";
 
 const anthropic = new Anthropic({
   apiKey: process.env.AI_INTEGRATIONS_ANTHROPIC_API_KEY ?? process.env.ANTHROPIC_API_KEY,
@@ -9,6 +10,56 @@ const anthropic = new Anthropic({
 });
 
 const router = Router();
+
+const aiLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Too many requests. Please wait a minute and try again." },
+});
+
+const fetchJobLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Too many URL fetches. Please wait a minute and try again." },
+});
+
+const PRIVATE_IP_PATTERNS = [
+  /^127\./,
+  /^10\./,
+  /^172\.(1[6-9]|2\d|3[01])\./,
+  /^192\.168\./,
+  /^169\.254\./,
+  /^::1$/,
+  /^fc00:/i,
+  /^fe80:/i,
+  /^0\./,
+  /^localhost$/i,
+];
+
+function isPrivateHostname(hostname: string): boolean {
+  return PRIVATE_IP_PATTERNS.some((p) => p.test(hostname));
+}
+
+function validateFetchUrl(raw: string): { valid: false; reason: string } | { valid: true; url: URL } {
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return { valid: false, reason: "Invalid URL." };
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    return { valid: false, reason: "Only http and https URLs are allowed." };
+  }
+  const hostname = parsed.hostname.toLowerCase();
+  if (isPrivateHostname(hostname)) {
+    return { valid: false, reason: "That URL points to a private or internal address." };
+  }
+  return { valid: true, url: parsed };
+}
 
 const SYSTEM_PROMPTS: Record<string, string> = {
   resume: `You are an elite resume consultant and career coach. The user will provide their resume (as text or an image) and a job description.
@@ -45,7 +96,7 @@ Be specific. Show exact keywords. Format clearly with **bold headers** and bulle
 const VALID_MIME_TYPES = ["image/jpeg", "image/png", "image/gif", "image/webp"] as const;
 type ValidMimeType = typeof VALID_MIME_TYPES[number];
 
-router.post("/career/fetch-job", async (req, res) => {
+router.post("/career/fetch-job", fetchJobLimiter, async (req, res) => {
   const { url } = req.body as { url?: string };
 
   if (!url?.trim()) {
@@ -53,9 +104,15 @@ router.post("/career/fetch-job", async (req, res) => {
     return;
   }
 
+  const validation = validateFetchUrl(url.trim());
+  if (!validation.valid) {
+    res.status(400).json({ error: validation.reason });
+    return;
+  }
+
   let html: string;
   try {
-    const response = await fetch(url, {
+    const response = await fetch(validation.url.toString(), {
       headers: {
         "User-Agent":
           "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
@@ -122,7 +179,7 @@ router.post("/career/fetch-job", async (req, res) => {
   res.json({ jobDescription });
 });
 
-router.post("/career/analyze", async (req, res) => {
+router.post("/career/analyze", aiLimiter, async (req, res) => {
   const { mode, resumeText, resumeImageBase64, resumeImageMimeType, jobDesc } =
     req.body as {
       mode?: string;
