@@ -21,6 +21,7 @@ import { useAnalyzeCareer, useFetchJob } from "@workspace/api-client-react";
 import { AdBanner } from "@/components/AdBanner";
 import { useHistory } from "@/hooks/useHistory";
 import { FREE_DAILY_LIMIT, useProStatus } from "@/hooks/useProStatus";
+import { useSubscription } from "@/lib/revenuecat";
 
 
 type Mode = "resume" | "coverLetter" | "ats";
@@ -78,7 +79,11 @@ export default function CareerToolScreen() {
   const { mutateAsync: analyzeCareer, isPending } = useAnalyzeCareer();
   const { mutateAsync: fetchJob, isPending: isFetchingJob } = useFetchJob();
   const { saveEntry } = useHistory();
-  const { isPro, canAnalyze, remaining, incrementUsage } = useProStatus();
+  const { isSubscribed } = useSubscription();
+  // Local usage tracking — RevenueCat subscription overrides the daily limit
+  const { canAnalyze: localCanAnalyze, remaining, incrementUsage } = useProStatus();
+  const isPro = isSubscribed;
+  const canAnalyze = isSubscribed || localCanAnalyze;
   const meta = MODE_META[mode];
 
   const handleModeChange = (newMode: Mode) => {
