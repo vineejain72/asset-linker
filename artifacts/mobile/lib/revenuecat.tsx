@@ -13,14 +13,19 @@ export const REVENUECAT_ENTITLEMENT_IDENTIFIER = "pro";
 const IS_WEB = Platform.OS === "web";
 
 function getRevenueCatApiKey() {
-  if (!REVENUECAT_TEST_API_KEY || !REVENUECAT_IOS_API_KEY || !REVENUECAT_ANDROID_API_KEY) {
-    throw new Error("RevenueCat Public API Keys not found");
-  }
   if (__DEV__ || IS_WEB || Constants.executionEnvironment === "storeClient") {
+    if (!REVENUECAT_TEST_API_KEY) throw new Error("Missing EXPO_PUBLIC_REVENUECAT_TEST_API_KEY");
     return REVENUECAT_TEST_API_KEY;
   }
-  if (Platform.OS === "ios") return REVENUECAT_IOS_API_KEY;
-  if (Platform.OS === "android") return REVENUECAT_ANDROID_API_KEY;
+  if (Platform.OS === "android") {
+    if (!REVENUECAT_ANDROID_API_KEY) throw new Error("Missing EXPO_PUBLIC_REVENUECAT_ANDROID_API_KEY");
+    return REVENUECAT_ANDROID_API_KEY;
+  }
+  if (Platform.OS === "ios") {
+    if (!REVENUECAT_IOS_API_KEY) throw new Error("Missing EXPO_PUBLIC_REVENUECAT_IOS_API_KEY");
+    return REVENUECAT_IOS_API_KEY;
+  }
+  if (!REVENUECAT_TEST_API_KEY) throw new Error("Missing EXPO_PUBLIC_REVENUECAT_TEST_API_KEY");
   return REVENUECAT_TEST_API_KEY;
 }
 

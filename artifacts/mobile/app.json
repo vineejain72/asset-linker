@@ -1,22 +1,30 @@
 {
   "expo": {
     "name": "AI Career Suite",
-    "slug": "mobile",
+    "slug": "ai-career-suite",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "mobile",
-    "userInterfaceStyle": "automatic",
+    "scheme": "aicareersuite",
+    "userInterfaceStyle": "dark",
     "newArchEnabled": true,
     "splash": {
       "image": "./assets/images/icon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#ffffff"
+      "backgroundColor": "#0d0d0d"
     },
-    "ios": {
-      "supportsTablet": false
+    "android": {
+      "package": "com.aicareersuite.app",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/images/icon.png",
+        "backgroundColor": "#0d0d0d"
+      },
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.READ_EXTERNAL_STORAGE"
+      ]
     },
-    "android": {},
     "web": {
       "favicon": "./assets/images/icon.png"
     },
