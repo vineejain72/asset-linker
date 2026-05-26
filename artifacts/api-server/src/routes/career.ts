@@ -1,6 +1,8 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { Router } from "express";
 import rateLimit from "express-rate-limit";
+import { promises as dns } from "dns";
+import { isIP } from "net";
 
 const anthropic = new Anthropic({
   apiKey: process.env.AI_INTEGRATIONS_ANTHROPIC_API_KEY ?? process.env.ANTHROPIC_API_KEY,
@@ -27,37 +29,88 @@ const fetchJobLimiter = rateLimit({
   message: { error: "Too many URL fetches. Please wait a minute and try again." },
 });
 
-const PRIVATE_IP_PATTERNS = [
-  /^127\./,
-  /^10\./,
-  /^172\.(1[6-9]|2\d|3[01])\./,
-  /^192\.168\./,
-  /^169\.254\./,
-  /^::1$/,
-  /^fc00:/i,
-  /^fe80:/i,
-  /^0\./,
-  /^localhost$/i,
-];
+const FETCH_JOB_BODY_LIMIT = 2 * 1024 * 1024;
 
-function isPrivateHostname(hostname: string): boolean {
-  return PRIVATE_IP_PATTERNS.some((p) => p.test(hostname));
+function isPrivateIp(ip: string): boolean {
+  const v4 = isIP(ip) === 4;
+  const v6 = isIP(ip) === 6;
+
+  if (v4) {
+    const parts = ip.split(".").map(Number);
+    if (parts[0] === 127) return true;
+    if (parts[0] === 10) return true;
+    if (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) return true;
+    if (parts[0] === 192 && parts[1] === 168) return true;
+    if (parts[0] === 169 && parts[1] === 254) return true;
+    if (parts[0] === 0) return true;
+    if (parts[0] === 100 && parts[1] >= 64 && parts[1] <= 127) return true;
+    return false;
+  }
+
+  if (v6) {
+    const normalized = ip.toLowerCase();
+    if (normalized === "::1") return true;
+    if (normalized === "::") return true;
+    if (normalized.startsWith("fc") || normalized.startsWith("fd")) return true;
+    if (normalized.startsWith("fe80")) return true;
+    if (normalized.startsWith("::ffff:")) {
+      const mapped = normalized.slice(7);
+      if (isIP(mapped) === 4) return isPrivateIp(mapped);
+    }
+    return false;
+  }
+
+  return true;
 }
 
-function validateFetchUrl(raw: string): { valid: false; reason: string } | { valid: true; url: URL } {
+async function validateUrl(raw: string): Promise<{ valid: true; url: URL } | { valid: false; reason: string }> {
   let parsed: URL;
   try {
     parsed = new URL(raw);
   } catch {
-    return { valid: false, reason: "Invalid URL." };
+    return { valid: false, reason: "Invalid URL format." };
   }
-  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-    return { valid: false, reason: "Only http and https URLs are allowed." };
+
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    return { valid: false, reason: "Only http and https URLs are supported." };
   }
-  const hostname = parsed.hostname.toLowerCase();
-  if (isPrivateHostname(hostname)) {
-    return { valid: false, reason: "That URL points to a private or internal address." };
+
+  const hostname = parsed.hostname;
+
+  if (isIP(hostname)) {
+    if (isPrivateIp(hostname)) {
+      return { valid: false, reason: "That URL is not reachable." };
+    }
+    return { valid: true, url: parsed };
   }
+
+  let v4Addresses: string[] = [];
+  let v6Addresses: string[] = [];
+
+  try {
+    v4Addresses = await dns.resolve4(hostname);
+  } catch {
+    // No A records
+  }
+
+  try {
+    v6Addresses = await dns.resolve6(hostname);
+  } catch {
+    // No AAAA records
+  }
+
+  const allAddresses = [...v4Addresses, ...v6Addresses];
+
+  if (allAddresses.length === 0) {
+    return { valid: false, reason: "Could not resolve that hostname." };
+  }
+
+  for (const addr of allAddresses) {
+    if (isPrivateIp(addr)) {
+      return { valid: false, reason: "That URL is not reachable." };
+    }
+  }
+
   return { valid: true, url: parsed };
 }
 
@@ -104,7 +157,7 @@ router.post("/career/fetch-job", fetchJobLimiter, async (req, res) => {
     return;
   }
 
-  const validation = validateFetchUrl(url.trim());
+  const validation = await validateUrl(url.trim());
   if (!validation.valid) {
     res.status(400).json({ error: validation.reason });
     return;
@@ -119,21 +172,71 @@ router.post("/career/fetch-job", fetchJobLimiter, async (req, res) => {
         Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
         "Accept-Language": "en-US,en;q=0.9",
       },
+      redirect: "manual",
       signal: AbortSignal.timeout(12000),
     });
 
-    if (!response.ok) {
+    if (response.status >= 300 && response.status < 400) {
       res.status(400).json({
-        error: `Could not fetch that URL (HTTP ${response.status}). Some sites like LinkedIn block automated access — try pasting the job description instead.`,
+        error: "Could not fetch that URL. Some sites like LinkedIn block automated access — try pasting the job description instead.",
       });
       return;
     }
 
-    html = await response.text();
+    if (!response.ok) {
+      res.status(400).json({
+        error: "Could not fetch that URL. Some sites like LinkedIn block automated access — try pasting the job description instead.",
+      });
+      return;
+    }
+
+    const contentType = response.headers.get("content-type") ?? "";
+    if (
+      !contentType.includes("text/html") &&
+      !contentType.includes("text/plain") &&
+      !contentType.includes("application/xhtml+xml") &&
+      !contentType.includes("application/xml")
+    ) {
+      res.status(400).json({
+        error: "That URL does not appear to be a job posting page. Try pasting the job description instead.",
+      });
+      return;
+    }
+
+    const contentLength = Number(response.headers.get("content-length") ?? 0);
+    if (contentLength > FETCH_JOB_BODY_LIMIT) {
+      res.status(400).json({
+        error: "That page is too large to process. Try pasting the job description instead.",
+      });
+      return;
+    }
+
+    const reader = response.body?.getReader();
+    if (!reader) {
+      res.status(400).json({ error: "Could not read page content. Try pasting the job description instead." });
+      return;
+    }
+
+    const chunks: Uint8Array[] = [];
+    let totalBytes = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      totalBytes += value.byteLength;
+      if (totalBytes > FETCH_JOB_BODY_LIMIT) {
+        reader.cancel().catch(() => {});
+        res.status(400).json({
+          error: "That page is too large to process. Try pasting the job description instead.",
+        });
+        return;
+      }
+      chunks.push(value);
+    }
+
+    html = Buffer.concat(chunks).toString("utf-8");
   } catch {
     res.status(400).json({
-      error:
-        "Could not reach that URL. Check it's correct or paste the job description manually.",
+      error: "Could not reach that URL. Check it's correct or paste the job description manually.",
     });
     return;
   }
